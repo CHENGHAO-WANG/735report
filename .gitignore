@@ -1,0 +1,19 @@
+# LaTeX build outputs
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.pdf
+*.run.xml
+*.synctex.gz
+*.toc
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

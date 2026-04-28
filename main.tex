@@ -1,0 +1,84 @@
+\documentclass{article}
+
+% Compile with the official NeurIPS 2025 style file.
+% Assumption: this is a course report, so final mode is used to show author
+% information and omit conference-submission review artifacts.
+\usepackage[main, final]{neurips_2025}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+\title{Report Title}
+
+\author{%
+  Your Name \\
+  Your Department or Course \\
+  Your Institution \\
+  \texttt{your.email@example.com}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Briefly summarize the problem, approach, main experimental findings, and
+conclusions. Keep this concise; the full report should be no more than 9 pages.
+\end{abstract}
+
+\section{Introduction}
+
+Describe the problem motivation, why it matters, and the objectives of the
+report. State the main research questions or hypotheses and summarize the
+contributions.
+
+\section{Related Work}
+
+Review relevant methods and literature. Group papers by theme where possible,
+compare their assumptions and limitations, and explain how they inform your
+approach.
+
+\section{Methods}
+
+Describe the proposed approach and implementation details. Include model
+definitions, algorithms, preprocessing steps, hyperparameters, software
+libraries, and any analytical formulas used in the method.
+
+\section{Experiments}
+
+Describe the dataset choice, experiment design, baselines, evaluation metrics,
+and reproducibility details. Present and interpret results using tables and
+figures.
+
+\begin{table}[h]
+  \caption{Example benchmark table. Replace with your results.}
+  \label{tab:results}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Method & Metric 1 & Metric 2 \\
+    \midrule
+    Baseline & 0.00 & 0.00 \\
+    Proposed & 0.00 & 0.00 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Conclusion}
+
+Summarize the report's contributions, key findings, limitations, and future
+directions.
+
+\nocite{example2025}
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
