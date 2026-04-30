@@ -16,6 +16,7 @@
 \usepackage{amsfonts}
 \usepackage{amsmath}
 \usepackage{graphicx}
+\usepackage{flafter}
 \usepackage{microtype}
 \usepackage{xcolor}
 \usepackage[capitalise]{cleveref}
@@ -42,7 +43,19 @@
 \maketitle
 
 \begin{abstract}
-placeholder
+Single-cell RNA-seq data contains an excess amount of zeros,
+which should be addressed.
+We develop an R package for
+differential expression analysis using negative binomial (NB) and zero-inflated negative
+binomial (ZINB) models. The method first fits an NB model and
+uses an approximate binomial test to decide whether a zero-inflation component is
+needed; selected genes are then fit with a ZINB model in which covariates may
+affect both mean expression and zero inflation. The implementation supports
+EM-Fisher, BFGS, and \texttt{glmmTMB}-based estimation, penalized logistic
+regression for the zero-inflation component, empirical Bayesian dispersion
+shrinkage, and component-wise and joint Wald tests. Using a mouse single-cell
+dataset and simulated data, we compare fitting settings, zero-inflation
+selection, type I error rate control, and ROC curves.
 \end{abstract}
 
 \section{Introduction}
@@ -584,20 +597,13 @@ We filtered out the genes with zero counts in less than 5 cells.
 Then we randomly selected 200 genes and fit models to their expression data
 using Fisher-scoring method. We plotted the likelihood-ratio (LR) test statistics
 against the model type (NB/ZINB) selected by the approximate binomial test, shown
-in \cref{fig:lr-auto-model-type}.
+in \cref{fig:supp-lr-auto-model-type}.
 The separation appears reasonably well.
 After all, the binomial test primarily evaluates whether the NB model
 can explain the zero counts rather than whether ZI exists.
 So, a truncated NB model may be more appropriate for this task.
 We did not perform the LR test due to the boundary issue.
 Nevertheless, the LR test statistics may still be useful for evaluating the need for ZI.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{\outputplotdir/islam_lr_stats_by_auto_model_type/lr_statistics_by_auto_model_type.png}
-  \caption{Likelihood-ratio statistics grouped by automatically selected model type.}
-  \label{fig:lr-auto-model-type}
-\end{figure}
 
 \subsection{Dispersion shrinkage}
 We filtered out the genes with zero counts in less than 5 cells.
@@ -651,7 +657,7 @@ We fit ZINB models to the simulated data using 6 various estimation procedures:
 
 The ROC curves are illustrated in
 \cref{fig:supp-before-ebayes-nb-nominal-roc,fig:supp-before-ebayes-zi-nominal-roc,fig:supp-before-ebayes-joint-nominal-roc,fig:supp-before-ebayes-nb-adjusted-roc,fig:supp-before-ebayes-zi-adjusted-roc,fig:supp-before-ebayes-joint-adjusted-roc,fig:supp-after-ebayes-nb-nominal-roc,fig:supp-after-ebayes-zi-nominal-roc,fig:supp-after-ebayes-joint-nominal-roc,fig:supp-after-ebayes-nb-adjusted-roc,fig:supp-after-ebayes-zi-adjusted-roc,fig:supp-after-ebayes-joint-adjusted-roc},
-and the AUC are shown in \cref{fig:auc-summary}.
+and the AUC are shown in \cref{fig:supp-auc-summary}.
 We find that the models estimated using EM-Fisher with normal prior, tight/loose component tol and loose M-step tol
 have sightly higher AUC than the others.
 In addition, the results reveal that the tests on the logisitc models have the highest AUC, followed by the
@@ -663,17 +669,6 @@ Besides, the empirical Bayesian method and p-value adjustment yield little appre
 
 The simulation could be extended by exploring a wider range of cell numbers and parameter settings.
 Moreover, the parameters could be calibrated to better reflect real data.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/auc_bar_plot.png}
-  \caption{AUC summary for the simulated group-effect study.}
-  \label{fig:auc-summary}
-\end{figure}
-
-
-
-
 
 
 
@@ -688,6 +683,7 @@ Moreover, the parameters could be calibrated to better reflect real data.
 \renewcommand{\theHfigure}{S\arabic{figure}}
 \setcounter{figure}{0}
 \section{Supplementary figures}
+\suppressfloats[t]
 
 \begin{figure}[t]
   \centering
@@ -750,6 +746,13 @@ Moreover, the parameters could be calibrated to better reflect real data.
   \includegraphics[width=\textwidth]{\benchmarkplotdir/runtime_elapsed_seconds.png}
   \caption{Runtime in elapsed seconds across estimation settings.}
   \label{fig:supp-runtime}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_lr_stats_by_auto_model_type/lr_statistics_by_auto_model_type.png}
+  \caption{Likelihood-ratio statistics grouped by automatically selected model type.}
+  \label{fig:supp-lr-auto-model-type}
 \end{figure}
 
 \begin{figure}[t]
@@ -925,6 +928,13 @@ Moreover, the parameters could be calibrated to better reflect real data.
   \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_joint_adjusted.png}
   \caption{Adjusted ROC curve for the joint test after empirical Bayes dispersion shrinkage.}
   \label{fig:supp-after-ebayes-joint-adjusted-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/auc_bar_plot.png}
+  \caption{AUC summary for the simulated group-effect study.}
+  \label{fig:supp-auc-summary}
 \end{figure}
 
 \clearpage
