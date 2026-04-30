@@ -18,6 +18,12 @@
 \usepackage{graphicx}
 \usepackage{microtype}
 \usepackage{xcolor}
+\usepackage[capitalise]{cleveref}
+
+\crefname{figure}{Fig.}{Figs.}
+\Crefname{figure}{Fig.}{Figs.}
+\let\latexref\ref
+\renewcommand{\ref}[1]{\cref{#1}}
 
 \newcommand{\outputplotdir}{D:/RPackageDevelopment/zinbde_analysis/output}
 \newcommand{\estimateplotdir}{\outputplotdir/islam_fit_settings_benchmark_estimate_plots}
@@ -503,6 +509,62 @@ The code for the analyses in this project is available at \url{https://github.co
 
 \subsection{Agreement across estimation algorithms}
 
+We randomly selected 100 genes and fit the models ($\sim 1 + \text{cell type}$, with fibroblast as reference level) 
+to their expression data using 12 different estimation procedures:
+\begin{itemize}
+  \item EM-Fisher, normal prior, tight component tol, tight M-step tol
+  \item EM-Fisher, normal prior, tight component tol, loose M-step tol
+  \item EM-Fisher, normal prior, loose component tol, tight M-step tol
+  \item EM-Fisher, normal prior, loose component tol, loose M-step tol
+  \item EM-Fisher, Jeffreys prior, tight component tol, tight M-step tol
+  \item EM-Fisher, Jeffreys prior, tight component tol, loose M-step tol
+  \item EM-Fisher, Jeffreys prior, loose component tol, tight M-step tol
+  \item EM-Fisher, Jeffreys prior, loose component tol, loose M-step tol
+  \item BFGS, normal prior
+  \item BFGS, Jeffreys prior
+  \item \texttt{glmmTMB}, normal prior
+  \item \texttt{glmmTMB}, Cauchy prior
+\end{itemize}
+
+
+Here, tol denotes the tolerance used in the convergence criteria;
+component tol refers to the tolerances for the logistic model, NB mean model, and dispersion updates, 
+while M-step tol refers to the tolerance for the overall M-step.
+
+Among these genes, 5 of them were classied as different model types (NB/ZINB) across the estimation procedures.
+18 of them were consistently classified as ZINB models.
+We use these 18 genes to assess the agreement for coefficient estimates, dispersion estimates, and standard errors,
+by comparing their centered differences, which is calculated as $E_{ga} - \sum_{a} E_{ga}/k$,
+where $E_{ga}$ is an estimate given by estimation procedure $a$ for gene $g$; $k$ is the number of estimation procedures
+being assessed.
+
+As shown in \cref{fig:coefficient-nb-cell-type}, the estimates for $\beta_{cellType}$
+form two clusters, with within-cluster agreement but differences between the clusters.
+EM-Fisher with loose component tol and loose M-step tol
+and EM-Fisher with loose component tol and loose M-step tol are in the first cluster,
+while the other estimation procedures are in the second cluster.
+Althoug we do not know the ground truth, yet this result implies that the first cluster produces less reliable estimates.
+Besides, the convergence tolerance of the M-step can be relaxed, but that of each component should be tight.
+
+As is illustrated in \cref{fig:coefficient-zi-cell-type}, the estimates for $\alpha_{cellType}$
+also form two clusters. Nonetheless, the prior rather than the algorithm dominates the clustering. 
+Estimations with normal priors are in the first
+cluster, while estimations with Jefferys prior are in the second cluster. The estimation with cauchy prior
+is at the boundary between these two clusters.
+
+The similar patterns can be found in the estimation of other terms 
+(\cref{fig:supp-coefficient-nb-intercept,fig:supp-coefficient-zi-intercept,fig:supp-dispersion,fig:supp-se-nb-intercept,fig:supp-se-nb-cell-type,fig:supp-se-zi-intercept,fig:supp-se-zi-cell-type}).
+\cref{fig:supp-coefficient-variation-gene} shows the absolute value of coefficient of variation by gene across estimation procedures,
+where the standard errors from the logistic component appears to have larger variation than other terms.
+\cref{fig:supp-runtime} shows the runtime of each estimation procedure.
+BFGS is the most time-consuming algorithm for our model. 
+EM-Fisher with tight component tol and tight M-step tol
+ranks second only to it.
+\texttt{glmmTMB} and EM-fisher
+with loose component tol and loose M-step tol are
+the most time-efficient.
+EM-fisher with tight component tol and loose M-step tol is of moderate speed.
+
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_coefficient_nb_cell_typestem_cell.png}
@@ -517,7 +579,18 @@ The code for the analyses in this project is available at \url{https://github.co
   \label{fig:coefficient-zi-cell-type}
 \end{figure}
 
-\subsection{Model selection and dispersion shrinkage}
+\subsection{Evaluation of the need for ZI}
+We filtered out the genes with zero counts in less than 5 cells.
+Then we randomly selected 200 genes and fit models to their expression data
+using Fisher-scoring method. We plotted the likelihood-ratio (LR) test statistics
+against the model type (NB/ZINB) selected by the approximate binomial test, shown
+in \cref{fig:lr-auto-model-type}.
+The separation appears reasonably well.
+After all, the binomial test primarily evaluates whether the NB model
+can explain the zero counts rather than whether ZI exists.
+So, a truncated NB model may be more appropriate for this task.
+We did not perform the LR test due to the boundary issue.
+Nevertheless, the LR test statistics may still be useful for evaluating the need for ZI.
 
 \begin{figure}[t]
   \centering
@@ -526,26 +599,18 @@ The code for the analyses in this project is available at \url{https://github.co
   \label{fig:lr-auto-model-type}
 \end{figure}
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{\outputplotdir/islam_ebayes_dispersion_shrinkage/dispersion_vs_mean_normalized_count.png}
-  \caption{Dispersion estimates versus mean normalized count before and after empirical Bayes shrinkage.}
-  \label{fig:dispersion-mean-normalized-count}
-\end{figure}
+\subsection{Dispersion shrinkage}
+We filtered out the genes with zero counts in less than 5 cells.
+Then we randomly selected 200 genes and fit ZINB models to their expression data
+using EM-Fisher method with Jeffreys prior, tight component tol and loose M-step tol.
+Then we applied the empirical Bayes shrinkage to the dispersion estimates.
+\cref{fig:supp-dispersion-mean-normalized-count} shows the mean normalized count versus dispersion estimates before and after shrinkage.
+The shrinkage is more evident for genes with low mean.
+Nonetheless, for most genes, the shrinkage is not apparent.
+This may be because the rough estimator for dispersion is not very reliable,
+or the number of simulations is inadequate (20 by default).
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_after_ebayes_nb_histogram.png}
-  \caption{Wald p-values for the NB component after empirical Bayes dispersion shrinkage.}
-  \label{fig:after-ebayes-nb-p-value}
-\end{figure}
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_after_ebayes_nb_histogram.png}
-  \caption{BH-adjusted Wald p-values for the NB component after empirical Bayes dispersion shrinkage.}
-  \label{fig:after-ebayes-nb-adjusted-p-value}
-\end{figure}
+\subsection{Type I error rate control}
 
 \subsection{Simulation performance}
 
@@ -555,6 +620,17 @@ The code for the analyses in this project is available at \url{https://github.co
   \caption{AUC summary for the simulated group-effect study.}
   \label{fig:auc-summary}
 \end{figure}
+
+
+
+
+
+
+
+
+
+
+
 
 \clearpage
 \appendix
@@ -628,6 +704,13 @@ The code for the analyses in this project is available at \url{https://github.co
 
 \begin{figure}[t]
   \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_ebayes_dispersion_shrinkage/dispersion_vs_mean_normalized_count.png}
+  \caption{Dispersion estimates versus mean normalized count before and after empirical Bayes shrinkage.}
+  \label{fig:supp-dispersion-mean-normalized-count}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
   \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_before_ebayes_nb_histogram.png}
   \caption{Wald p-values for the NB component before empirical Bayes dispersion shrinkage.}
   \label{fig:supp-before-ebayes-nb-p-value}
@@ -645,6 +728,13 @@ The code for the analyses in this project is available at \url{https://github.co
   \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_before_ebayes_joint_histogram.png}
   \caption{Wald p-values for the joint test before empirical Bayes dispersion shrinkage.}
   \label{fig:supp-before-ebayes-joint-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_after_ebayes_nb_histogram.png}
+  \caption{Wald p-values for the NB component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-nb-p-value}
 \end{figure}
 
 \begin{figure}[t]
@@ -680,6 +770,13 @@ The code for the analyses in this project is available at \url{https://github.co
   \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_before_ebayes_joint_histogram.png}
   \caption{BH-adjusted Wald p-values for the joint test before empirical Bayes dispersion shrinkage.}
   \label{fig:supp-before-ebayes-joint-adjusted-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_after_ebayes_nb_histogram.png}
+  \caption{BH-adjusted Wald p-values for the NB component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-nb-adjusted-p-value}
 \end{figure}
 
 \begin{figure}[t]
