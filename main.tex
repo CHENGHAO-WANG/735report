@@ -612,7 +612,57 @@ or the number of simulations is inadequate (20 by default).
 
 \subsection{Type I error rate control}
 
-\subsection{Simulation performance}
+We filtered out the genes with zero counts in less than 5 cells.
+Then we randomly selected 100 genes, and kept the fibroblasts only.
+Next, we randomly split the fibroblasts into two equal-size groups
+and fit ZINB models (with EM-Fisher, Jefferys prior, tight componet tol and loose M-step tol)
+to test for DE between the two groups.
+Since the two groups are from a homogeneous group of cells, we expect that
+the nominal p-value distribution should be nominal.
+However, as demonstrated in
+\cref{fig:supp-before-ebayes-nb-p-value,fig:supp-before-ebayes-zi-p-value,fig:supp-before-ebayes-joint-p-value,fig:supp-after-ebayes-nb-p-value,fig:supp-after-ebayes-zi-p-value,fig:supp-after-ebayes-joint-p-value},
+our method produced left-skewed p-value distributions (high type I error rate).
+The shrinkage of dispersion by empirical Bayesian does not improve much on this either.
+As shown in
+\cref{fig:supp-before-ebayes-nb-adjusted-p-value,fig:supp-before-ebayes-zi-adjusted-p-value,fig:supp-before-ebayes-joint-adjusted-p-value,fig:supp-after-ebayes-nb-adjusted-p-value,fig:supp-after-ebayes-zi-adjusted-p-value,fig:supp-after-ebayes-joint-adjusted-p-value},
+the distribution of adjusted p-values appears right-skewed, which is conservative but indicates
+high type II error rate.
+
+\subsection{Benchmarks through simulation}
+
+We set the number of genes as 100 and the number of cells as 50, where 25 of them are in one group, and the remaining 25 are in the other group.
+The gene expression data were simulated using ZINB distributions.
+Size factors were fixed at 1 for every cell, and dispersions were fixed at 0.2 for every gene.
+The NB component used intercept $\log(5)$ and group effect $\log(2)$ or 0;
+the ZI component used intercept $logit(0.2)$ and group effect $-1$ or 0, opposite in sign to the effect in the NB component.
+25 of the genes had no true group effect in either component;
+25 of the genes had group effect in the NB component only;
+25 of the genes had group effect in the ZI component only;
+25 of the genes had group effect in both components.
+We fit ZINB models to the simulated data using 6 various estimation procedures:
+\begin{itemize}
+  \item EM-Fisher, normal prior, tight component tol, loose M-step tol
+  \item EM-Fisher, normal prior, loose component tol, loose M-step tol
+  \item EM-Fisher, Jeffreys prior, tight component tol, loose M-step tol
+  \item EM-Fisher, Jeffreys prior, loose component tol, loose M-step tol
+  \item \texttt{glmmTMB}, normal prior
+  \item \texttt{glmmTMB}, Cauchy prior
+\end{itemize}
+
+The ROC curves are illustrated in
+\cref{fig:supp-before-ebayes-nb-nominal-roc,fig:supp-before-ebayes-zi-nominal-roc,fig:supp-before-ebayes-joint-nominal-roc,fig:supp-before-ebayes-nb-adjusted-roc,fig:supp-before-ebayes-zi-adjusted-roc,fig:supp-before-ebayes-joint-adjusted-roc,fig:supp-after-ebayes-nb-nominal-roc,fig:supp-after-ebayes-zi-nominal-roc,fig:supp-after-ebayes-joint-nominal-roc,fig:supp-after-ebayes-nb-adjusted-roc,fig:supp-after-ebayes-zi-adjusted-roc,fig:supp-after-ebayes-joint-adjusted-roc},
+and the AUC are shown in \cref{fig:auc-summary}.
+We find that the models estimated using EM-Fisher with normal prior, tight/loose component tol and loose M-step tol
+have sightly higher AUC than the others.
+In addition, the results reveal that the tests on the logisitc models have the highest AUC, followed by the
+joint tests, with the tests on the NB models having the lowest.
+One possible explanation for this pattern is that the logistic models were fitted using all the cells, while
+the NB models were fitted using only the effective cells contributing to the NB component,
+and the joint tests roughly correspond to the average of the two.
+Besides, the empirical Bayesian method and p-value adjustment yield little appreciable differences in AUC.
+
+The simulation could be extended by exploring a wider range of cell numbers and parameter settings.
+Moreover, the parameters could be calibrated to better reflect real data.
 
 \begin{figure}[t]
   \centering
