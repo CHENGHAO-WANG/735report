@@ -4,6 +4,9 @@
 % Assumption: this is a course report, so final mode is used to show author
 % information and omit conference-submission review artifacts.
 \usepackage[main, final]{neurips_2025}
+\makeatletter
+\renewcommand{\@noticestring}{}
+\makeatother
 
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -16,13 +19,16 @@
 \usepackage{microtype}
 \usepackage{xcolor}
 
-\title{Report Title}
+\newcommand{\outputplotdir}{D:/RPackageDevelopment/zinbde_analysis/output}
+\newcommand{\estimateplotdir}{\outputplotdir/islam_fit_settings_benchmark_estimate_plots}
+\newcommand{\benchmarkplotdir}{\outputplotdir/islam_fit_settings_benchmark}
+
+\title{Report: a zero-inflated negative binomial model for differential expression analysis in single-cell RNA-seq data}
 
 \author{%
-  Your Name \\
-  Your Department or Course \\
-  Your Institution \\
-  \texttt{your.email@example.com}
+  Chenghao Wang \\
+  BIOS 735: Introduction to Statistical Computing (Spring 2026) \\
+  Final Project Report
 }
 
 \begin{document}
@@ -30,54 +36,753 @@
 \maketitle
 
 \begin{abstract}
-Briefly summarize the problem, approach, main experimental findings, and
-conclusions. Keep this concise; the full report should be no more than 9 pages.
+placeholder
 \end{abstract}
 
 \section{Introduction}
 
-Describe the problem motivation, why it matters, and the objectives of the
-report. State the main research questions or hypotheses and summarize the
-contributions.
+With advances in single-cell RNA-sequencing (scRNA-seq) technologies,
+research on gene expression profiles has reached the single-cell level,
+yet resulting in a key task of finding differentially expressed genes
+between conditions, along with the need for statistical approaches to
+achieve this.
 
-\section{Related Work}
+One of the simplest methods for differential expression (DE) analysis is to perform
+a Wilcoxon rank-sum test for each gene, which is also the default method in the widely-used
+Seuarat\citep{hao2024dictionary} toolkit. Nevertheless, this method is limited to two-group
+comparisons and lacks the flexibility to adjust for covariates.
 
-Review relevant methods and literature. Group papers by theme where possible,
-compare their assumptions and limitations, and explain how they inform your
-approach.
+Besides, a natural idea is to directly apply the linear or generalized linear model (GLM) based 
+methods proposed for bulk RNA-seq data, such as DESeq2\citep{love_moderated_2014}, 
+edgeR\citep{mccarthy_differential_2012} and limma\citep{law_voom_2014}, 
+to scRNA-seq data. But these methods cannot handle the excess zeros which are rare in
+bulk RNA-seq data but common in scRNA-seq data. Aggregating the cell-level data from each subject into
+pseduo-bulk data before applying these methods is a useful strategy, but it may lead to a loss of power 
+and is not applicable when the number of subjects is small.
 
-\section{Methods}
+Several methods tailored to DE analysis of scRNA-seq data have been developed.
+SCDE\citep{kharchenko_bayesian_2014} and scDD\citep{korthauer_statistical_2016}
+are Bayesian methods based on mixture models. DEsingle\citep{miao_desingle_2018}
+utilizes a zero-inflated negative binomial distribution for DE analysis.
+Yet these methods cannot properly control for covariates or be generalized to multi-group
+comparisons.
+MAST\citep{finak_mast_2015} employs a hurdle model to fit the log-transformed expression data,
+while accouting for the excess zeros. But it does not distinguish 
+between technical (dropout) and biolgoical (non-expression) zeros.
 
-Describe the proposed approach and implementation details. Include model
-definitions, algorithms, preprocessing steps, hyperparameters, software
-libraries, and any analytical formulas used in the method.
+Here we propose a GLM based tool for DE analysis of scRNA-seq data.
+We fit a negative binomial (NB) model without zero inflation for each gene, and
+then we compare the observed zero proportions with the fitted zero proportions
+for evaluation of the need for an additional zero inflation (ZI) component.
+We fit a zero-inflated negative binomial (ZINB) model with evidence of excess
+zeros. Shrinkage estimators for dispersion are used.
+We assess the agreement for estimations between different algorithms
+and demonstrate the performance of our method using both real data and simulations.
+This tool is available as an R package.
 
-\section{Experiments}
+\section{Materials and methods}
 
-Describe the dataset choice, experiment design, baselines, evaluation metrics,
-and reproducibility details. Present and interpret results using tables and
-figures.
+\subsection{Model and normalization}
 
-\begin{table}[h]
-  \caption{Example benchmark table. Replace with your results.}
-  \label{tab:results}
+The read count $Y_{gi}$ for gene $g$ in cell $i$ is first modeled
+using a NB model without ZI, as follows:
+\[
+\begin{aligned}
+& Y_{gi} \sim NB(s_{i}\mu_{gi}, \phi_{g}) \\
+& \log(\mu_{gi}) = X_{g}\beta_{g},
+\end{aligned}
+\]
+where $\phi_g$ is the dispersion parameter of gene $g$.
+$s_i$ is the scale factor for normalization in cell $i$, which will be calculated using the same
+method as in DEsingle\citep{miao_desingle_2018}:
+\[
+\begin{aligned}
+& s_i = \underset{g}{\text{median}}
+\frac{Y_{gi}}{\left(\displaystyle\prod_{\substack{i = 1 \\ Y_{gi}>0}}^{m} Y_{gi}\right)^{1/m_g}}\\
+& m_g = \sum_{i=1}^{n} I(Y_{gi} > 0)
+\end{aligned}
+\]
+
+
+Then we use a one-sided approximate binomial test to evaluate whether an additonal ZI
+component is needed for gene $g$. The test statistic and the althernative hypothesis
+are shown as follows:
+\[
+\begin{aligned}
+& \frac{\hat{p}_{0g}^{\,obs} - \hat{p}_{0g}^{\,NB}}
+    {\sqrt{\hat{p}_{0g}^{\,NB}(1-\hat{p}_{0g}^{\,NB})/n}},
+    \qquad
+    H_A: p_{0g}^{obs} > p_{0g}^{NB},
+\end{aligned}
+\]
+
+where $n$ is the number of cells; $\hat{p}_{0g}^{obs} = \sum_{i=1}^{n} I(Y_{gi} = 0) / n$;
+$\hat{p}_{0g}^{\,NB} = \sum_{i=1}^{n} \hat{P}^{NB}(Y_{gi} = 0)/n$.
+
+By default, the p-value threshold for this test is set to 0.10.
+If the null is rejected,
+The read count $Y_{gi}$ for gene $g$ in cell $i$ will be modeled using a 
+zero-inflated negative binomial model, as follows:
+
+\[
+\begin{aligned}
+& Y_{gi}|Z_{gi} = 0 \sim NB(s_{i}\mu_{gi}, \phi_{g}) \\
+& Y_{gi}|Z_{gi} = 1 \sim constant(0) \\
+& logit(P(Z_{gi} = 1)) = X_{g}\alpha_{g} \\
+& \log(\mu_{gi}) = X_{g}\beta_{g}
+\end{aligned}
+\]
+
+$Z_{gi}$ is a latent variable indicating whether $Y_{gi}$ belongs to 
+the zero-inflated component or the negative binomial component.
+
+In logistic regression, when the binary outcome can be perfectly predicted by a covariate 
+or linear combination of covariates, then “linear separation” is said to be present.
+Under this scenario, the probability is close to 0 or 1,
+and the logit of the probability diverge towards $\pm\infty$.
+So do the parameter estimates.
+Although under the EM framework the outcome is $q_{gi}$ which is not binary,
+yet $0 \le q_{gi} < 1$, and when the probability is close to 0, linear separation issue takes place.
+To accommodate this issue, we use Bayesian logistic model for the ZI component.
+We provide two optional priors: normal prior and Jeffreys prior.
+
+
+\subsection{Algorithm}
+Our approach allows three different algorithms for fitting the ZINB model,
+which are described in the following paragraphs.
+
+\subsubsection{EM-Fisher}
+The EM-Fisher algorithm is an conditional expectation-maximization (EM) algorithm
+with the Fisher scoring method for parameter estimation in the M-step.
+When the ZI componenet is not needed, this algorithm reduces to a standard NB
+model fitting procedure with the Fisher-scoring method, which is demonstrated later.
+
+In the E-step, we compute the posterior probability that each zero count belongs to the ZI
+component,
+\[
+\begin{aligned}
+& q_{gi}
+      = P(Z_{gi}=1\mid Y_{gi}=0)
+      = \frac{\pi_{gi}}{\pi_{gi} + (1-\pi_{gi})P_{NB}(Y_{gi}=0)}.
+\end{aligned}
+\]
+For positive counts, $q_{gi}=0$.
+
+In the M-step, we alternately update the logistic model, the NB mean model, and the dispersion.
+$q_{gi}$ are used as fractional responses for the logistic model, and $1 - q_{gi}$ are used
+as weights for the NB mean model 
+and the dispersion estimation.
+Levenberg damping is optional and is used in the Fisher-scoring updates for
+both the NB mean model and the logistic model. The damping
+parameter is denoted by $\lambda$. The multiplicative update factor is denoted as $c$ and defaults to 10.
+
+At each iteration, the current value of $\lambda$ is bounded by
+\[
+\lambda \leftarrow
+\min\{\max(\lambda,\lambda_{\min}),\lambda_{\max}\}.
+\]
+
+After a candidate Fisher step is computed, we compare the
+actual objective increase with the predicted increase. Define
+\[
+\rho
+=
+\frac{\text{actual increase}}{\text{predicted increase}}.
+\]
+
+For a candidate step $\Delta$, we compute the actual increase
+as the difference between the candidate objective value and the current
+objective value:
+\[
+A
+=
+Q(\theta+\Delta)-Q(\theta),
+\]
+where $Q$ is the log-likelihood for logistic  or NB mean model.
+The predicted increase is the quadratic approximation used by the
+Fisher-scoring step:
+\[
+P
+=
+U^\top \Delta
+-
+\frac{1}{2}\Delta^\top \mathcal I\Delta,
+\]
+where $U$ is the score vector and $I$ is the information matrix used for the
+undamped quadratic approximation.
+
+For an update, the next damping factor is adjusted as
+\[
+\lambda_{\text{next}}
+=
+\begin{cases}
+\max(\lambda/c,\lambda_{\min}),
+& \text{if } \rho \ge 0.75,\\[4pt]
+\min(c\lambda,\lambda_{\max}),
+& \text{if } \rho < 0.25,\\[4pt]
+\lambda,
+& \text{if } 0.25 \le \rho < 0.75.
+\end{cases}
+\]
+
+Thus, we decrease $\lambda$ when the quadratic approximation
+predicts the observed improvement well, increases $\lambda$ when the step is
+unstable or poorly predicted, and leaves $\lambda$ unchanged for moderate
+agreement.
+
+With Levenberg damping, the Fisher-scoring updates become:
+\[
+      \theta^{(t+1)}
+      = \theta^{(t)}
+      + \{\mathcal I(\theta^{(t)})+\lambda I\}^{-1}U(\theta^{(t)}),
+    \]
+where $\theta$ stands for $\alpha_g$ or $\beta_g$.
+
+We use the actual information when normal prior is used.
+However, we use the ordinary information for updates when Jefferys prior is imposed,
+as the actual information is difficult to compute.
+
+The dispersion parameter $\phi_g$ is updated using the Cox-Reid adjusted profile log likelihood:
+
+\[
+    \ell_{CR}(\phi_g)
+    = \ell_p(\phi_g) - \frac{1}{2}\log\left| \mathcal I_{\beta_g}(\phi_g)\right|,
+  \]
+
+where $\ell_p(\phi_g)$ is the profile log likelihood of the NB mean model, with $1 - q_{gi}$ as weights and
+$\beta_g$ treated as nuisance parameters; $I_{\beta_g}(\phi_g)$ is the $\beta_g$ block of
+the information matrix.
+
+We use the Newton-Raphson method to update $\phi_g$, 
+with an analytical score and a numerical second derivative.
+We treat $log(\phi_g)$ as a single term in the optimization to avoid the constraints.
+If the second derivative is not negative at an iteration, use backtracking line search instead.
+The Armijo condition\citep{armijo_minimization_1966}
+is used as a safeguard for accepting the step:
+
+\[
+\ell_{CR}(\phi_g^{(t)} + \eta \delta^{(t)})
+\ge
+\ell_{CR}(\phi_g^{(t)}) + c_1 \eta\, U(\log(\phi_g^{(t)}))^\top \delta^{(t)},
+\]
+where $\delta^{(t)}$ is a descent
+direction (under Netwon-Raphson, $\delta^{(t)} = -H(\log(\phi_g^{(t)}))^{-1} U(\log(\phi_g^{(t)}))$; 
+$H(\log(\phi_g^{(t)}))$ is the second derivative), 
+$\eta$ is the step size tuning factor, and $c_1 \in (0,1)$ is the Armijo
+constant.
+
+When fitting a NB model using the Fisher-scoring method, we use a simpler approach
+than what is done in the M-step under EM applied to the ZINB model.
+First, we estimate the dispersion using a rough estimator $\tilde{\phi}_g$ inspired by \citep{wu_new_2013}.
+Fit an OLS model for normalized counts using the NB model design matrix and compute the fitted values:
+  \[
+    \frac{Y_{gi}}{s_i}=x_i^\top b_g + e_{gi},
+    \qquad
+    \tilde{\mu}_{gi}=x_i^\top\hat{b}_g.
+  \]
+
+  Using $E((Y_{gi}^2-Y_{gi})/s_i^2)=(1+\phi_g)\mu_{gi}^2$, we have
+  \[
+    z_{gi}=\frac{Y_{gi}^2-Y_{gi}}{s_i^2},
+    \qquad
+    \tilde{\phi}_g
+    =
+    \frac{\sum_i z_{gi}}{\sum_i \tilde{\mu}_{gi}^2}-1.
+  \]
+
+Next, we fit the NB mean model using the Fisher-scoring method, with the dispersion parameter fixed as $\tilde{\phi}_g$.
+Lastly, we update the dispersion parameter using the Cox-Reid adjusted profile log likelihood as described above.
+We do not alternately optimize the NB mean model and the dispersion parameter.
+
+\subsubsection{BFGS}
+The Broyden-Fletcher-Goldfarb-Shanno (BFGS) algorithm is used
+to estimate the parameters by maximizing the log likelihood of the NB model
+or the observed log likelihood of the ZINB model.
+
+\subsubsection{\texttt{glmmTMB}}
+\texttt{glmmTMB} \citep{brooks_glmmtmb_2017} is an R package for fitting GLM or generalized linear mixed models.
+It uses automatic differentiation, BFGS algorithm, and a trust-region method (double-dogleg method)
+for GLM estimation. Yet it does not support Jefferys prior. In this report, we use normal prior
+and Cauchy prior for the ZI component, when using \texttt{glmmTMB}.
+
+\subsection{Shrinkage of the dispersion}
+
+The estimation of $\phi_g$ may be unstable, especially when many genes have
+low counts or when the effective number of cells contributing to the NB
+component is small. To address this issue, we use an empirical Bayesian method to shrink
+the gene-wise dispersion estimates, following the same general motivation as shrinkage
+methods for RNA-seq dispersion estimation \citep{wu_new_2013,love_moderated_2014}.
+
+Let $\hat{\phi}_g$ denote the gene-wise dispersion estimate obtained from the
+fitted NB or ZINB model. We assume that the true dispersion follows a
+log normal prior,
+\[
+  \log(\phi_g)
+  \sim
+  N\left(\log\{\phi(\bar{\mu}_g)\}, \tau^2\right),
+  \qquad
+  \bar{\mu}_g = \frac{1}{n}\sum_{i=1}^{n}\frac{Y_{gi}}{s_i}.
+\]
+Here $\bar{\mu}_g$ is the mean normalized count for gene $g$, and
+$\phi(\bar{\mu}_g)$ is the prior mean function for the dispersion. We consider
+two choices for this prior center. The first is a common dispersion prior, where
+$\phi(\bar{\mu}_g)=\phi_0$ for all genes (typically, we use the mean or the median of $\hat{\phi}_g$ over $g$). 
+The second is a mean-dependent prior,
+where $\phi(\bar{\mu}_g)$ is
+calculated as the fitted value on the mean-dispersion trend,
+which is fitted using a local regression.
+The mean-dispersion trend allows genes with various expression levels to 
+have different prior locations.
+
+We use the log residuals, $\log(\hat{\phi}_g) - \log\{\phi(\bar{\mu}_g)$, from the fitted trend to estimate the variance, $\sigma^2$, which
+arises from two sources: the sampling error and the prior.
+The prior variance $\tau^2$ is estimated by
+subtracting sampling error variance from $\hat{\sigma}^2$, the estimate of $\sigma^2$.
+
+To approximate the
+sampling error variance of the log-dispersion estimator, we simulate counts under the
+fitted NB mean model or the NB mean component of the fitted ZINB model, 
+the estimated size factors,
+and the dispersion
+at the center of the prior,
+\[
+  Y_{gi}^{(b)}
+  \sim
+  NB\left(s_i\hat{\mu}_{gi},\,\phi(\bar{\mu}_g)\right),
+  \qquad b=1,\ldots,B.
+\]
+For each simulated dataset, we estimate the dispersion
+using the rough estimator and estimate
+\[
+  \widehat{\operatorname{Var}}_{\mathrm{sim},g}
+  =
+  \operatorname{Var}\{\log(\hat{\phi}_g^{(b)})\}.
+\]
+Then the prior variance is estimated by
+\[
+  \hat{\tau}^2
+  =
+  \max\left\{
+    \hat{\sigma}^2
+    -
+    \frac{1}{G}\sum_{g=1}^{G}
+    \widehat{\operatorname{Var}}_{\mathrm{sim},g},
+    \,0.25
+  \right\},
+\]
+where $G$ is the number of genes.
+
+Finally, the empirical Bayesian dispersion estimate is the
+maximum a posteriori (MAP) of $\ell_{CR}(\phi_g) - (\log(\phi_g) - \log(\phi(\bar{\mu}_g))^2/(2 \hat{\tau}^2)$.
+We use the Newton-Raphson/Backtracking line search or BFGS for the estimation.
+
+The shrunk dispersion $\hat{\phi}_g^{EB}$ is then used as a
+plug-in value when computing the covariance matrix for the fitted model
+coefficients. Alternatively, one may also refit the model while the dispersion held fixed as $\hat{\phi}_g^{EB}$.
+
+\subsection{Testing for DE}
+
+DE is assessed through the regression coefficients
+and their corresponding standard errors
+in the
+fitted NB or ZINB model using Wald tests. For a covariate of interest indexed by $j$,
+$\beta_{gj}$ measures the effect on the mean expression level in the NB
+component, while $\alpha_{gj}$ measures the effect on the probability of
+belonging to the zero-inflated component. 
+
+When computing standard errors, we treat the dispersion as known and use either
+the original gene-wise estimate $\hat{\phi}_g$ or the empirical Bayesian
+estimate $\hat{\phi}_g^{EB}$ as a plug-in value. Let
+\[
+  \theta_g=(\alpha_g^\top,\beta_g^\top)^\top.
+\]
+After dropping the dispersion coordinate from the parameter vector, the
+covariance matrix is estimated by inverting the information matrix for
+$\theta_g$,
+\[
+  \widehat{\operatorname{Cov}}(\hat{\theta}_g)
+  =
+  \mathcal I(\hat{\theta}_g)^{-1},
+  \qquad
+  \mathcal I(\theta_g)
+  =
+  \begin{pmatrix}
+    \mathcal I_{\alpha\alpha} & \mathcal I_{\alpha\beta}\\
+    \mathcal I_{\beta\alpha} & \mathcal I_{\beta\beta}
+  \end{pmatrix}.
+\]
+If a prior is used for the ZI component, the covariance matrix is estimated by the sandwich
+estimator
+\[
+  \widehat{\operatorname{Cov}}(\hat{\theta}_g)
+  =
+  \mathcal I_{\mathrm{pen}}^{-1}
+  \mathcal I
+  \mathcal I_{\mathrm{pen}}^{-1},
+\]
+where $\mathcal I_{\mathrm{pen}}$ is the information matrix from the penalized log
+likelihood and $\mathcal I$ is the information matrix from the ordinary log likelihood.
+When Jefferys prior is used, the analytical form of the actual penalized information matrix
+is hard to derive, so we use $X^\top W^{*} X$ as an approximation (treating $h_i$ as fixed), where
+\[
+\begin{aligned}
+& W_i^* = (1+h_i)\pi_i(1-\pi_i) \\
+& h_i =
+\left[
+W^{1/2}X
+\left(X^\top W X\right)^{-1}
+X^\top W^{1/2}
+\right]_{ii} \\
+& W = \operatorname{diag}\left\{\pi_i(1-\pi_i)\right\}_{i=1}^n.
+\end{aligned}
+\]
+
+
+For each coefficient $j$, we first perform two-sided Wald tests separately for
+the ZI and NB components:
+\[
+  W_{\alpha j}
+  =
+  \frac{\hat{\alpha}_{gj}}
+       {\operatorname{se}(\hat{\alpha}_{gj})},
+  \qquad
+  W_{\beta j}
+  =
+  \frac{\hat{\beta}_{gj}}
+       {\operatorname{se}(\hat{\beta}_{gj})}.
+\]
+The corresponding p-values are computed from the standard normal distribution.
+For genes fitted by the NB model, the test based on $W_{\beta j}$ is the only
+test for DE.
+
+For genes fitted by the ZINB model, we also use a joint Wald test to evaluate
+whether the covariate has any effect on the two model components. Define
+\[
+  \hat{\gamma}_{gj}
+  =
+  (\hat{\alpha}_{gj},\hat{\beta}_{gj})^\top .
+\]
+The joint statistic is
+\[
+  W_j
+  =
+  \hat{\gamma}_{gj}^{\top}
+  \widehat{\operatorname{Cov}}(\hat{\gamma}_{gj})^{-1}
+  \hat{\gamma}_{gj}
+  \sim \chi^2_2,
+\]
+where $\widehat{\operatorname{Cov}}(\hat{\gamma}_{gj})$ is the $2\times 2$
+submatrix of $\widehat{\operatorname{Cov}}(\hat{\theta}_g)$ corresponding to
+$(\alpha_{gj},\beta_{gj})$. 
+
+The adjusted p-values are computed using the Benjamini-Hochberg (BH) method.
+
+In addition, one may also use $t_{df}$ as the null distribution for $W_{\alpha j}$ or $W_{\beta j}$,
+and $F_{2, df}$ as the null distribution for $W_j$. The $df$
+for $W_{\alpha j}$ is computed as $n - p_{ZI}$, where $n$ is the number of cells; $p_{ZI}$ is the number
+of coefficients in the logistic model. The $df$ for $W_{\beta j}$ is computed as
+$\sum (1 - q_{gi}) - p_{NB}$, where $1 - q_{gi}$ is the posterior probability of each
+cell belonging to the NB component; 
+$p_{NB}$ is the number
+of coefficients in the NB mean model. The denominator $df$ for $W_j$ is computed as
+$n - p_{ZI} - p_{NB}$.
+
+\subsection{Dataset}
+This method will be illustrated using the dataset by \citep{islam2011characterization},
+which is availabe at \href{https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE29087}{GSE29087}.
+This dataset contains 48 embryonic stems cells and 44 embryonic fibroblasts in the mouse,
+sequenced by single-cell tagged reverse transcription (STRT) procedure.
+Negative control wells and RNA spikes were removed.
+The 22,936 features were filtered, retaining the 11,788 genes with positive counts in at least 5 cells.
+We also simulated data from zero-inflated negative binomial distributions.
+
+\subsection{Code availability}
+The R package for the tool we developed is available at \url{https://github.com/CHENGHAO-WANG/zinbde}.
+The code for the analyses in this project is available at \url{https://github.com/CHENGHAO-WANG/zinbde_analysis}.
+\section{Results and discussion}
+
+\subsection{Agreement across estimation algorithms}
+
+\begin{figure}[t]
   \centering
-  \begin{tabular}{lrr}
-    \toprule
-    Method & Metric 1 & Metric 2 \\
-    \midrule
-    Baseline & 0.00 & 0.00 \\
-    Proposed & 0.00 & 0.00 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_coefficient_nb_cell_typestem_cell.png}
+  \caption{Centered differences in the NB cell-type coefficient across estimation settings.}
+  \label{fig:coefficient-nb-cell-type}
+\end{figure}
 
-\section{Conclusion}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_coefficient_zi_cell_typestem_cell.png}
+  \caption{Centered differences in the ZI cell-type coefficient across estimation settings.}
+  \label{fig:coefficient-zi-cell-type}
+\end{figure}
 
-Summarize the report's contributions, key findings, limitations, and future
-directions.
+\subsection{Model selection and dispersion shrinkage}
 
-\nocite{example2025}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_lr_stats_by_auto_model_type/lr_statistics_by_auto_model_type.png}
+  \caption{Likelihood-ratio statistics grouped by automatically selected model type.}
+  \label{fig:lr-auto-model-type}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_ebayes_dispersion_shrinkage/dispersion_vs_mean_normalized_count.png}
+  \caption{Dispersion estimates versus mean normalized count before and after empirical Bayes shrinkage.}
+  \label{fig:dispersion-mean-normalized-count}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_after_ebayes_nb_histogram.png}
+  \caption{Wald p-values for the NB component after empirical Bayes dispersion shrinkage.}
+  \label{fig:after-ebayes-nb-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_after_ebayes_nb_histogram.png}
+  \caption{BH-adjusted Wald p-values for the NB component after empirical Bayes dispersion shrinkage.}
+  \label{fig:after-ebayes-nb-adjusted-p-value}
+\end{figure}
+
+\subsection{Simulation performance}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/auc_bar_plot.png}
+  \caption{AUC summary for the simulated group-effect study.}
+  \label{fig:auc-summary}
+\end{figure}
+
+\clearpage
+\appendix
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\theHfigure}{S\arabic{figure}}
+\setcounter{figure}{0}
+\section{Supplementary figures}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_coefficient_nb_Intercept.png}
+  \caption{Centered differences in the NB intercept coefficient across estimation settings.}
+  \label{fig:supp-coefficient-nb-intercept}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_coefficient_zi_Intercept.png}
+  \caption{Centered differences in the ZI intercept coefficient across estimation settings.}
+  \label{fig:supp-coefficient-zi-intercept}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_dispersion.png}
+  \caption{Centered differences in dispersion estimates across estimation settings.}
+  \label{fig:supp-dispersion}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_se_nb_Intercept.png}
+  \caption{Centered differences in the NB intercept standard error across estimation settings.}
+  \label{fig:supp-se-nb-intercept}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_se_nb_cell_typestem_cell.png}
+  \caption{Centered differences in the NB cell-type standard error across estimation settings.}
+  \label{fig:supp-se-nb-cell-type}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_se_zi_Intercept.png}
+  \caption{Centered differences in the ZI intercept standard error across estimation settings.}
+  \label{fig:supp-se-zi-intercept}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_centered_difference_se_zi_cell_typestem_cell.png}
+  \caption{Centered differences in the ZI cell-type standard error across estimation settings.}
+  \label{fig:supp-se-zi-cell-type}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\estimateplotdir/heatmap_coefficient_of_variation_by_gene.png}
+  \caption{Coefficient of variation by gene across estimation settings.}
+  \label{fig:supp-coefficient-variation-gene}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\benchmarkplotdir/runtime_elapsed_seconds.png}
+  \caption{Runtime in elapsed seconds across estimation settings.}
+  \label{fig:supp-runtime}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_before_ebayes_nb_histogram.png}
+  \caption{Wald p-values for the NB component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-nb-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_before_ebayes_zi_histogram.png}
+  \caption{Wald p-values for the ZI component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-zi-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_before_ebayes_joint_histogram.png}
+  \caption{Wald p-values for the joint test before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-joint-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_after_ebayes_zi_histogram.png}
+  \caption{Wald p-values for the ZI component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-zi-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_value_after_ebayes_joint_histogram.png}
+  \caption{Wald p-values for the joint test after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-joint-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_before_ebayes_nb_histogram.png}
+  \caption{BH-adjusted Wald p-values for the NB component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-nb-adjusted-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_before_ebayes_zi_histogram.png}
+  \caption{BH-adjusted Wald p-values for the ZI component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-zi-adjusted-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_before_ebayes_joint_histogram.png}
+  \caption{BH-adjusted Wald p-values for the joint test before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-joint-adjusted-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_after_ebayes_zi_histogram.png}
+  \caption{BH-adjusted Wald p-values for the ZI component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-zi-adjusted-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/islam_fibroblast_random_split_ebayes/p_adj_after_ebayes_joint_histogram.png}
+  \caption{BH-adjusted Wald p-values for the joint test after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-joint-adjusted-p-value}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_before_ebayes_nb_nominal.png}
+  \caption{Nominal ROC curve for the NB component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-nb-nominal-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_before_ebayes_nb_adjusted.png}
+  \caption{Adjusted ROC curve for the NB component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-nb-adjusted-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_before_ebayes_zi_nominal.png}
+  \caption{Nominal ROC curve for the ZI component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-zi-nominal-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_before_ebayes_zi_adjusted.png}
+  \caption{Adjusted ROC curve for the ZI component before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-zi-adjusted-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_before_ebayes_joint_nominal.png}
+  \caption{Nominal ROC curve for the joint test before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-joint-nominal-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_before_ebayes_joint_adjusted.png}
+  \caption{Adjusted ROC curve for the joint test before empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-before-ebayes-joint-adjusted-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_nb_nominal.png}
+  \caption{Nominal ROC curve for the NB component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-nb-nominal-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_nb_adjusted.png}
+  \caption{Adjusted ROC curve for the NB component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-nb-adjusted-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_zi_nominal.png}
+  \caption{Nominal ROC curve for the ZI component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-zi-nominal-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_zi_adjusted.png}
+  \caption{Adjusted ROC curve for the ZI component after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-zi-adjusted-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_joint_nominal.png}
+  \caption{Nominal ROC curve for the joint test after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-joint-nominal-roc}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{\outputplotdir/simulated_group_effect_fit_settings_ebayes_roc/roc_after_ebayes_joint_adjusted.png}
+  \caption{Adjusted ROC curve for the joint test after empirical Bayes dispersion shrinkage.}
+  \label{fig:supp-after-ebayes-joint-adjusted-roc}
+\end{figure}
+
+\clearpage
+
+
 \bibliographystyle{plainnat}
 \bibliography{references}
 
